@@ -2,26 +2,39 @@
 #pragma once
 #include "base.hpp"
 /// leitor de JSON pequeno: so o que a skill precisa
+struct JsonCampo;
 struct Json {
-  char tipo = 'n'; double num = 0; string txt; vector<Json> lista; vector<pair<string, Json>> campos;          // n nada, b sim/nao, # numero, s texto, [ lista, { campos
-  const Json& operator[](const string& k) const { static const Json nada; for (auto& c : campos) if (c.first == k) return c.second; return nada; }
-  const Json& operator[](size_t i) const { static const Json nada; return i < lista.size() ? lista[i] : nada; } size_t size() const { return lista.size(); }
-  static Json le(const string& s) { size_t i = 0; return valor(s, i); }
+  char tipo = 'n'; double num = 0; string txt; vector<Json> lista; vector<JsonCampo> campos;          // n nada, b sim/nao, # numero, s texto, [ lista, { campos
+  Json(); ~Json(); Json(const Json&); Json& operator=(const Json&); Json(Json&&) noexcept; Json& operator=(Json&&) noexcept;
+  const Json& operator[](const string& k) const;
+  const Json& operator[](size_t i) const; size_t size() const { return lista.size(); }
+  static Json le(const string& s);
  private:
   static void pula(const string& s, size_t& i) { while (i < s.size() && (uint8_t(s[i]) <= 32 || s[i] == ',' || s[i] == ':')) i++; }
   static string texto(const string& s, size_t& i) {
     string r; for (i++; i < s.size() && s[i] != '"'; i++) { if (s[i] != '\\') { r += s[i]; continue; } char c = s[++i]; if (c != 'u') { r += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'b' || c == 'f' ? ' ' : c; continue; } auto h = [&](size_t p) { return p + 4 <= s.size() ? uint32_t(strtoul(s.substr(p, 4).c_str(), nullptr, 16)) : 0u; }; uint32_t u = h(i + 1); i += 4; if (u >= 0xD800 && u < 0xDC00 && i + 6 < s.size() && s[i + 1] == '\\') { u = 0x10000 + ((u - 0xD800) << 10) + (h(i + 3) - 0xDC00); i += 6; } if (u < 128) r += char(u); else if (u < 2048) { r += char(192 | (u >> 6)); r += char(128 | (u & 63)); } else if (u < 65536) { r += char(224 | (u >> 12)); r += char(128 | ((u >> 6) & 63)); r += char(128 | (u & 63)); } else { r += char(240 | (u >> 18)); r += char(128 | ((u >> 12) & 63)); r += char(128 | ((u >> 6) & 63)); r += char(128 | (u & 63)); } } i++; return r;
   }
-  static Json valor(const string& s, size_t& i) {
-    Json j; pula(s, i); if (i >= s.size()) return j; char c = s[i];
-    if (c == '"') { j.tipo = 's'; j.txt = texto(s, i); }
-    else if (c == '[' || c == '{') { j.tipo = c; i++; for (;;) { pula(s, i); if (i >= s.size() || s[i] == ']' || s[i] == '}') { i++; break; } if (c == '[') { size_t a = i; j.lista.push_back(valor(s, i)); if (i == a) i++; } else { if (s[i] != '"') { i++; continue; } string k = texto(s, i); j.campos.push_back({k, valor(s, i)}); } } }
-    else if (c == 't' || c == 'f') { j.tipo = 'b'; j.num = c == 't'; while (i < s.size() && isalpha(uint8_t(s[i]))) i++; }
-    else if (c == '-' || c == '+' || isdigit(uint8_t(c))) { char* f; j.tipo = '#'; j.num = strtod(s.c_str() + i, &f); i = size_t(f - s.c_str()); }
-    else while (i < s.size() && isalpha(uint8_t(s[i]))) i++;
-    return j;
-  }
+  static Json valor(const string& s, size_t& i);
 };
+struct JsonCampo { string first; Json second; };
+inline Json::Json() = default;
+inline Json::~Json() = default;
+inline Json::Json(const Json&) = default;
+inline Json& Json::operator=(const Json&) = default;
+inline Json::Json(Json&&) noexcept = default;
+inline Json& Json::operator=(Json&&) noexcept = default;
+inline const Json& Json::operator[](const string& k) const { static const Json nada; for (auto& c : campos) if (c.first == k) return c.second; return nada; }
+inline const Json& Json::operator[](size_t i) const { static const Json nada; return i < lista.size() ? lista[i] : nada; }
+inline Json Json::le(const string& s) { size_t i = 0; return valor(s, i); }
+inline Json Json::valor(const string& s, size_t& i) {
+  Json j; pula(s, i); if (i >= s.size()) return j; char c = s[i];
+  if (c == '"') { j.tipo = 's'; j.txt = texto(s, i); }
+  else if (c == '[' || c == '{') { j.tipo = c; i++; for (;;) { pula(s, i); if (i >= s.size() || s[i] == ']' || s[i] == '}') { i++; break; } if (c == '[') { size_t a = i; j.lista.push_back(valor(s, i)); if (i == a) i++; } else { if (s[i] != '"') { i++; continue; } string k = texto(s, i); j.campos.push_back({k, valor(s, i)}); } } }
+  else if (c == 't' || c == 'f') { j.tipo = 'b'; j.num = c == 't'; while (i < s.size() && isalpha(uint8_t(s[i]))) i++; }
+  else if (c == '-' || c == '+' || isdigit(uint8_t(c))) { char* f; j.tipo = '#'; j.num = strtod(s.c_str() + i, &f); i = size_t(f - s.c_str()); }
+  else while (i < s.size() && isalpha(uint8_t(s[i]))) i++;
+  return j;
+}
 inline string json_texto(const string& s) { string r = "\""; for (char c : s) { if (c == '"' || c == '\\') r += '\\'; if (uint8_t(c) < 32) r += ' '; else r += c; } return r + "\""; }
 struct Palavra { string t; double s = 0; };                    // palavra e o segundo em que comeca
 struct Fala { double a = 0, b = 0; string quem, texto; };      // frase, em segundos
